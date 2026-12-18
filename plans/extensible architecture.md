@@ -42,12 +42,12 @@ No permanent root daemon should be required for periodic health checks.
              |            |            |
              +------------+------------+
                           |
-                   JSON result files
-                          |
-                    D-Bus signals
+               JSON result files (one per group)
+                  /var/lib/system-doctor/results/
                           |
                           v
-                 System Doctor UI
+                 System Doctor UI (unprivileged)
+                    reads & merges files
                           |
               +-----------+-----------+
               |                       |
@@ -60,10 +60,12 @@ The architecture has four main components:
 
 1. **Check executables:** Independent programs implementing individual checks.
 2. **Execution services:** A small number of systemd services that execute selected checks.
-3. **Result store:** Independent JSON result files, one per execution service.
-4. **Desktop application:** An unprivileged process that aggregates results, displays status and handles notifications.
+3. **Result store:** Independent JSON result files, one per execution group (atomic writes).
+4. **Desktop application:** An unprivileged process that reads/aggregates result files, displays status and handles notifications.
 
 Maintenance tasks are a separate subsystem with their own execution and permission model.
+
+D-Bus change signals are deferred; v1 UI polls/watches result files on startup and periodically (and may use file mtime/inotify). Result files are the source of truth.
 
 ---
 
@@ -81,15 +83,15 @@ They communicate through a common execution interface. New checks should use the
 
 The native protocol is the preferred interface for newly developed checks.
 
-**Input:** JSON configuration via stdin.
+**Input:** JSON configuration via stdin (may be `{}` / minimal for v1).
 
 **Output:** JSON result via stdout.
 
-**Diagnostics:** stderr.
+**Diagnostics:** stderr (captured for execution errors/logging; not parsed as result).
 
 **Exit code:** Indicates execution success or failure, not system health.
 
-Example:
+#### Check result (native)
 
 ```json
 {
@@ -101,8 +103,11 @@ Example:
   },
   "execution": {
     "started_at": "2026-12-18T08:30:00Z",
+    "finished_at": "2026-12-18T08:30:00Z",
     "duration_ms": 143,
-    "status": "success"
+    "status": "success",
+    "exit_code": 0,
+    "error": null
   },
   "findings": [
     {
@@ -110,8 +115,7 @@ Example:
       "resource": "/",
       "severity": "warning",
       "title": "Low metadata allocation headroom",
-      "summary": "Insufficient unallocated device space.",
-      "details": "Additional metadata allocation might fail.",
+      "details": "Btrfs metadata allocation may fail even when df shows free space. Unallocated device space is low.",
       "recommendation": "Inspect Btrfs allocation and consider balancing.",
       "metrics": {
         "unallocated_bytes": {
@@ -124,108 +128,132 @@ Example:
 }
 ```
 
+#### Semantics
+
+- `execution.status`: `success | failed | timeout | invalid_output`.
+- `exit_code`: process exit code (or synthetic value for timeout/launch failure).
+- `error`: short machine/human-readable error message when execution did not succeed.
+- `findings`: health findings produced by the check. May be empty on healthy `success`.
+
 Exit code semantics:
 
 - `0`: Check executed successfully, regardless of health status.
-- Non-zero: Check execution failed.
+- Non-zero: Check execution failed (runner records execution failure).
 
-For example, a check that successfully detects a critical disk condition should still exit with code `0`.
+For example, a check that successfully detects a critical disk condition must still exit with code `0` and report a `critical` finding.
 
-Important concepts:
+A successful check with no findings means everything checked is healthy.
 
-- `check.id` identifies the check implementation.
-- `finding.id` identifies a particular kind of problem.
-- `resource` identifies the affected filesystem, device or service.
-- `severity` describes the health condition.
-- `execution.status` describes whether the check itself succeeded.
+An execution failure is **not** a health finding. The runner must produce a result entry with `execution.status != success`, `findings: []`, and `error` populated. It must not be rendered as "OK". It must not silently erase the fact that the latest execution failed.
 
-A successful check with no findings means everything checked is healthy. A failed check must be represented separately from a health finding.
+#### Findings
 
-The protocol should be versioned and documented. It should support multiple findings and structured metrics, without requiring every check to implement every optional field.
+- `check.id` identifies the check implementation (stable).
+- `finding.id` identifies the kind of problem (stable).
+- `resource` identifies the affected filesystem, device, service, etc. (stable where possible).
+- `severity` describes health: `info | warning | critical`.
+- `title` is the short human label (required). No separate `summary` field (avoid redundancy).
+- `details` is optional longer explanation.
+- `recommendation` is optional.
+- `metrics` is optional structured data.
+
+A check may return multiple findings. The protocol should be versioned and documented. Optional fields may be omitted.
+
+#### Group result file (runner output)
+
+Each execution group writes one JSON file:
+
+```json
+{
+  "schema_version": 1,
+  "group": "storage",
+  "started_at": "2026-12-18T08:30:00Z",
+  "finished_at": "2026-12-18T08:30:04Z",
+  "duration_ms": 4123,
+  "status": "success",
+  "checks": [ /* check result objects as above */ ]
+}
+```
+
+- `group.status` reflects runner-level execution (`success` even if some checks reported health warnings; `failed`/`partial` may be used if runner itself had issues — v1: `success` when run completed, individual check execution statuses carry failures).
+- UI aggregates by reading all group files.
 
 ### 3.3 Compatibility with existing monitoring checks
 
 System Doctor should not require existing monitoring tools to adopt its native protocol.
 
-Instead, introduce adapters that translate their existing output into native System Doctor findings.
+Instead, introduce adapters that translate existing output into native System Doctor check results/findings.
 
-#### Nagios Monitoring Plugin API
+#### Nagios Monitoring Plugin API (v1)
 
 Support existing Nagios-compatible plugins:
 
 - Exit codes: OK (0), WARNING (1), CRITICAL (2), UNKNOWN (3).
-- Human-readable status output.
+- Human-readable status output (first line = `title`).
 - Optional performance data after the `|` separator.
 
-Translate exit codes and output into System Doctor findings. Where possible, extract performance metrics.
+Mapping:
 
-This provides access to a large collection of existing monitoring plugins.
+- Exit 0/1/2 => `execution.status=success`, finding severity `info`/`warning`/`critical` (or no finding for OK, depending on check; default: OK => no finding, WARN/CRIT => one finding).
+- Exit 3 or timeout/invalid output => `execution.status=failed`/`timeout`/`invalid_output` (execution problem), not a health-critical finding unless explicitly configured.
+- Perfdata parsed into `metrics` when feasible.
 
-#### Checkmk local checks
+This provides access to a large ecosystem (`check_disk`, `check_load`, `check_procs`, `check_swap`, `check_sensors`/lm-sensors wrappers, contrib `check_smart`, systemd/update checks, etc.).
 
-Consider supporting Checkmk local checks:
+#### External tools with structured JSON output (v1)
 
-- Arbitrary executable languages.
-- One or more service results per execution.
-- Standard status codes.
-- Optional performance data.
-
-A Checkmk adapter can translate these results into the native finding model.
-
-#### External tools with structured output
-
-Some tools already provide JSON output. Rather than wrapping them in another monitoring protocol, consume their JSON directly through dedicated adapters.
+Consume JSON directly through small tool-specific adapters.
 
 Examples:
 
 - `btrfs-headroom`
-- `btrfs-progs` commands supporting JSON output
-- Other system monitoring utilities
+- `btrfs`/`btrfs-progs` JSON-capable commands
+- Other system utilities with stable JSON
 
-The adapters should translate tool-specific information into the common finding model.
+Adapters translate tool-specific data into the common finding model.
 
-#### Prometheus / OpenMetrics
+#### Checkmk local checks (later)
 
-Consider Prometheus/OpenMetrics as an optional metrics integration.
+Consider after v1. Simple line-based multi-service output; maps well to multiple findings.
 
-These formats are designed for numerical metrics and time-series data, not primarily for health findings.
+#### Prometheus / OpenMetrics (later, optional)
 
-Potential applications:
-
-- Importing metrics from existing exporters.
-- Exposing System Doctor measurements to external monitoring systems.
-
-They should not be the primary native check protocol.
+Metrics-oriented, not primary for health findings. Defer. If added later, use only as optional metrics import/export, not the native check protocol.
 
 ### 3.4 Protocol selection
 
-| Check type | Interface |
-|---|---|
-| New System Doctor checks | Native JSON protocol |
-| Existing Nagios plugins | Nagios adapter |
-| Checkmk local checks | Checkmk adapter |
-| Tools with JSON output | Tool-specific JSON adapter |
-| Prometheus exporters | Optional metrics adapter |
+| Check type | Interface | Phase |
+|---|---|---|
+| New System Doctor checks | Native JSON protocol | v1 |
+| Existing Nagios plugins | Nagios adapter | v1 |
+| Tools with JSON output | Tool-specific JSON adapter | v1 |
+| Checkmk local checks | Checkmk adapter | later |
+| Prometheus exporters | Optional metrics adapter | later / not planned for v1 |
 
-Keep adapters independent from the check runner. The runner should work with normalized results regardless of the original protocol.
+Keep adapters independent from the check runner. The runner works with normalized results regardless of the original protocol.
 
 ### 3.5 Check metadata
 
-Each check should have metadata describing:
+Each check is declared in a JSON manifest (system-installed, root-owned). The runner only executes configured checks.
 
-- Stable check ID and display name.
-- Executable location.
-- Protocol or adapter type.
-- Schedule or execution group.
-- Required and optional dependencies.
-- Required privileges.
-- Timeout.
-- Resource requirements.
-- Whether it is enabled by default.
+Metadata fields:
 
-The initial implementation can use static configuration or a simple manifest format. Avoid introducing a sophisticated dynamic plugin framework prematurely.
+- Stable `id` and display `name`.
+- `command` (absolute path) and optional `args` (array; no shell interpolation).
+- `adapter`/protocol type (`native-json`, `nagios`, `json-tool`, ...).
+- `group` / execution group.
+- `enabled` (default).
+- Required/optional dependencies (commands, files, capabilities).
+- Required privilege (`user`/`root`/dedicated group).
+- `timeout_seconds`.
+- Resource hints (optional).
+- Environment restrictions (optional).
 
-Check definitions and executables must be trusted, system-installed files. Do not allow arbitrary user-supplied executables to run with root privileges.
+Rules:
+
+- No arbitrary user-supplied executables with elevated privileges.
+- Custom checks are allowed only via explicit manifest/config entry pointing to a trusted installed executable.
+- Manifest/schema is JSON (project already uses JSON; no new config format dependency).
 
 ---
 
@@ -233,7 +261,7 @@ Check definitions and executables must be trusted, system-installed files. Do no
 
 Use a small number of systemd timers and corresponding oneshot services.
 
-Checks are grouped by their execution requirements and frequency, not by their implementation language.
+Checks are grouped by execution requirements and frequency, not by implementation language.
 
 Possible initial groups:
 
@@ -249,10 +277,18 @@ Each group has:
 
 - A systemd timer.
 - A oneshot service.
-- A configuration listing the checks to execute.
-- A dedicated result file.
+- A JSON config/manifest selection listing checks to execute.
+- A dedicated result file: `/var/lib/system-doctor/results/<group>.json`.
 
-The service executes the configured checks sequentially initially. A failure or timeout in one check must not prevent subsequent checks from running.
+The service executes configured checks sequentially initially. A failure or timeout in one check must not prevent subsequent checks from running.
+
+### Execution behavior
+
+- Per-check timeout enforced by runner; timeout => `execution.status=timeout`.
+- Runner captures stdout/stderr; invalid/empty JSON for native checks => `invalid_output`.
+- Partial output is not trusted as success.
+- Overall service timeout also set in systemd.
+- No overlapping executions of the same group (`systemd` oneshot + timer defaults; avoid concurrency).
 
 ### Resource policies
 
@@ -299,7 +335,12 @@ Apply systemd sandboxing:
 
 The UI and notification components should always run unprivileged.
 
-The report store should have controlled ownership and permissions. Do not make potentially sensitive system information world-readable.
+Result store security:
+
+- `/var/lib/system-doctor/results/` root-owned.
+- Result files written atomically by runner service.
+- Files readable by UI but not world-writable; default to root:root 0644 unless testing shows sensitive data requiring a dedicated group (decide during implementation).
+- Do not expose secrets/tokens in results.
 
 ---
 
@@ -327,44 +368,29 @@ Advantages:
 - Easy manual inspection.
 - No database dependency initially.
 
-Write results atomically using a temporary file in the same directory followed by an atomic rename.
+Write results atomically using a temporary file in the same directory, fsync, then atomic rename.
 
-Each report should contain:
+Each group report contains:
 
 - Schema version.
 - Execution group ID.
-- Execution timestamp.
-- Overall execution status.
-- Individual check results.
-- Check execution durations.
+- Execution timestamps / duration.
+- Runner/group status.
+- Individual check results (including execution status and findings).
+- Per-check durations.
 - Error information.
 
-A failed check should not erase the previous successful result without recording that the latest execution failed.
+A failed check execution is recorded in that check's result entry (`execution.status=failed|timeout|invalid_output`, `error` set). It must not look like a healthy check. v1 may replace the prior check entry in the group file; UI should display execution failure prominently.
 
-### 6.2 D-Bus notifications
+### 6.2 UI refresh (v1, no D-Bus)
 
-After successfully writing its result file, a service emits a D-Bus signal indicating that new data is available.
+- Result files are the authoritative state.
+- UI loads all `results/*.json` on startup and merges them.
+- UI refreshes periodically and/or on file change (mtime/inotify) as a lightweight fallback.
+- If UI is not running when checks finish, nothing is lost.
+- Migration/compat: UI can also read legacy `/var/lib/system-doctor/report.json` during transition if present, mapping it into the same internal model.
 
-Example:
-
-```text
-org.systemdoctor.ResultsChanged
-    group_id: "storage"
-    timestamp: "2026-12-18T08:30:00Z"
-```
-
-The desktop application subscribes to this signal and reloads the relevant result file.
-
-Important design considerations:
-
-- D-Bus is a notification mechanism, not the source of truth.
-- Result files remain authoritative.
-- The UI must load existing results on startup.
-- If the UI is not running when a check finishes, nothing is lost.
-- The UI should also periodically refresh as a fallback.
-- The D-Bus interface should remain small and stable.
-
-The exact bus choice (system bus, session bus, or a small unprivileged bridge) should be decided with the security and desktop integration requirements in mind.
+D-Bus change signals are deferred (possible later optimization; would still not be source of truth).
 
 ---
 
@@ -372,25 +398,31 @@ The exact bus choice (system bus, session bus, or a small unprivileged bridge) s
 
 All checks produce the same normalized result format, independently of their implementation or original protocol.
 
-A result can contain multiple findings.
+A check result can contain multiple findings.
 
 Each finding should have:
 
-- Stable ID.
-- Severity (`info`, `warning`, `critical`).
-- Title.
-- Summary.
-- Optional detailed explanation.
-- Optional recommendation or remediation hint.
-- Optional structured metrics.
+- Stable `id`.
+- `severity` (`info`, `warning`, `critical`).
+- `title`.
+- Optional `details`.
+- Optional `recommendation`.
+- Optional structured `metrics`.
+- Optional `resource`.
 
 Keep execution errors separate from health findings.
 
 A check that cannot execute is not equivalent to a check that found a healthy system.
 
+Aggregation rules (UI):
+
+- Overall state considers worst health severity among successful checks and also surfaces execution failures.
+- Acknowledgement/dedupe key: `group + check.id + finding.id + resource` (stable IDs, not display text).
+- Unchanged findings should not re-notify.
+
 ### Initial checks
 
-Extract existing checks from System Doctor into independent executables:
+Extract existing checks from System Doctor into independent executables/modules:
 
 - System information.
 - Drives and device health.
@@ -400,7 +432,7 @@ Extract existing checks from System Doctor into independent executables:
 - Logs and crashes.
 - Package updates.
 
-Preserve the current check functionality and existing report semantics where practical.
+Preserve current check functionality and existing report semantics where practical.
 
 ---
 
@@ -426,7 +458,7 @@ The check should:
 - Detect available tools and capabilities.
 - Collect read-only information.
 - Translate tool-specific output into common findings.
-- Report missing optional tools as unavailable capabilities.
+- Report missing optional tools as unavailable capabilities (info/finding or execution note, not crash).
 - Detect allocation and metadata pressure, not just filesystem free space.
 - Distinguish device errors from allocation problems.
 
@@ -440,7 +472,7 @@ Introduce a central notification component in the unprivileged desktop applicati
 
 Responsibilities:
 
-- Aggregate findings from all result files.
+- Read and aggregate findings from all result files.
 - Determine overall system health.
 - Detect newly appearing or worsening findings.
 - Avoid repeatedly notifying about unchanged problems.
@@ -490,36 +522,26 @@ A unified maintenance interface can be introduced in a later development stage.
 
 ## 11. Proposed stacked PRs
 
-### PR 1 — Common check protocol and architecture
+### PR 1 — Common protocol, runner, and independent execution
 
-- Define native JSON input/output protocol.
-- Define common finding and metric schema.
+- Define native JSON input/output protocol (no redundant `summary`; execution vs health separated).
+- Define common finding/metric schema and group result-file schema (`schema_version` in bundle).
 - Define protocol/adapter abstraction.
 - Extract existing checks into independent modules/executables.
-- Introduce check metadata and registration.
-- Implement Nagios Plugin output adapter.
-- Add a proof-of-concept native check and a proof-of-concept Nagios-compatible check.
-- Demonstrate integration of an existing JSON-producing tool.
-- Preserve existing GUI compatibility where possible.
+- Introduce JSON check manifest/metadata and configured check selection.
+- Implement Nagios plugin adapter and JSON-tool adapter.
+- Add proof-of-concept native check and Nagios-compatible check.
+- Introduce execution groups with systemd timers/oneshot services.
+- Write one atomic JSON result file per group.
+- Add per-check timeouts, failure isolation, and execution-failure reporting.
+- Separate privileged and unprivileged groups where needed.
+- Apply systemd sandboxing.
+- UI/CLI reads and merges group result files (legacy report compat during transition).
 - Add tests and protocol documentation.
 
-**Goal:** Establish the extension mechanism and demonstrate interoperability without changing the user-visible functionality.
+**Goal:** Establish interoperable, schedulable, isolated checks without changing core user-visible functionality.
 
-### PR 2 — Independent execution and systemd integration
-
-- Introduce execution groups.
-- Add systemd timers and oneshot services.
-- Support different schedules and enabled checks.
-- Introduce independent result files.
-- Implement atomic report updates.
-- Add D-Bus result-change notifications.
-- Add execution timeouts and failure isolation.
-- Separate privileged and unprivileged groups.
-- Apply systemd sandboxing.
-
-**Goal:** Make checks independently schedulable, isolated and secure.
-
-### PR 3 — Enhanced Btrfs health checks
+### PR 2 — Enhanced Btrfs health checks
 
 - Add Btrfs filesystem discovery.
 - Integrate `btrfs-headroom`.
@@ -530,19 +552,19 @@ A unified maintenance interface can be introduced in a later development stage.
 
 **Goal:** Demonstrate the architecture with a useful new check and reuse existing tools.
 
-### PR 4 — Notification component and desktop tray
+### PR 3 — Notification component and desktop tray
 
-- Introduce central result aggregation.
-- Implement D-Bus signal consumption.
+- Introduce central result aggregation over group files.
 - Extract notification logic.
 - Add persistent tray icon.
 - Display overall health and individual findings.
 - Add acknowledgement and notification policies.
 - Support manual check execution.
+- Show last successful execution time.
 
 **Goal:** Make System Doctor useful without keeping its main window open.
 
-### PR 5 — Maintenance provider foundation
+### PR 4 — Maintenance provider foundation
 
 - Define maintenance task and provider interfaces.
 - Discover existing Btrfs maintenance tools.
@@ -555,7 +577,8 @@ A unified maintenance interface can be introduced in a later development stage.
 ### Possible later PRs
 
 - Checkmk local-check adapter.
-- Prometheus/OpenMetrics metrics integration.
+- D-Bus result-change signals (optional optimization; files remain source of truth).
+- Prometheus/OpenMetrics metrics integration (optional).
 - SQLite history and trend analysis.
 - User-configurable check schedules.
 - Additional health-check providers.
@@ -571,23 +594,31 @@ A unified maintenance interface can be introduced in a later development stage.
 4. **Least privilege:** Unprivileged execution wherever possible.
 5. **systemd does scheduling:** No permanent root daemon for periodic checks.
 6. **Small number of execution groups:** Avoid excessive systemd unit proliferation.
-7. **Results are authoritative:** D-Bus only signals that data has changed.
+7. **Result files are authoritative:** UI reads/merges group files; no D-Bus required in v1.
 8. **Failure isolation:** One broken check must not stop others.
-9. **Read-only monitoring:** Health checks never perform maintenance.
-10. **Reuse existing tools:** Integrate rather than reimplement.
-11. **Incremental complexity:** Start simple and add history, dynamic discovery and more advanced orchestration only when needed.
+9. **Execution != health:** Timeouts/crashes/invalid output are execution failures, not "OK".
+10. **Read-only monitoring:** Health checks never perform maintenance.
+11. **Reuse existing tools:** Integrate rather than reimplement.
+12. **Incremental complexity:** Start simple and add history, dynamic discovery and more advanced orchestration only when needed.
 
 ---
 
-## 13. Open questions for discussion
+## 13. Decisions (resolved) and remaining questions
 
-- Should check metadata be configured through TOML, JSON, or systemd unit configuration?
-- Should each execution group have its own result file, or should each check have one?
-- Should D-Bus be a system bus interface, a session bus interface, or both?
-- Which checks genuinely require root, and can some be split into privileged and unprivileged parts?
-- Should checks be installed as individual packages or bundled with System Doctor?
-- Should the first version support user-defined custom checks, or only trusted system-installed checks?
-- Which compatibility adapters should be implemented first beyond Nagios?
-- How should protocol and result schema versions evolve while preserving compatibility?
+### Resolved
 
-**Proposed initial direction:** Use independent check executables, grouped systemd execution, a native JSON protocol for new checks, adapters for existing monitoring protocols, per-group atomic JSON reports and D-Bus change signals. This provides a robust and interoperable foundation without introducing a permanent daemon, database or dynamic plugin framework.
+- **Metadata config:** JSON manifest (matches existing JSON usage).
+- **Result storage:** One atomic JSON result file per execution group; UI merges group files.
+- **D-Bus:** Deferred for v1. Result files are authoritative; UI polls/watches files.
+- **Prometheus:** Deferred/later (metrics-oriented, not primary).
+- **Packaging/bundling:** All built-in checks bundled initially.
+- **Custom checks:** Supported only when explicitly configured; must be trusted installed executables (absolute path, root-owned/not user-writable).
+- **Adapter priority:** Native JSON + Nagios + JSON-tool adapters first; Checkmk later.
+- **Schema versions:** `schema_version` in the bundle; evolves together for now.
+
+### Remaining
+
+- Which checks genuinely require root, and can some be split into privileged and unprivileged parts? (confirm during implementation)
+- Exact result-file permissions/group (0644 root:root vs dedicated readable group) based on sensitivity.
+- When to introduce compat removal for legacy `report.json`.
+- Whether execution failures should retain last successful findings in v1 or v2.
