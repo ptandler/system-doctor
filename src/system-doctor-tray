@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""System Doctor tray icon: lightweight health indicator and launcher.
+
+Usage: system-doctor-tray
+License: MIT
+"""
+
+import os
+import sys
+
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (_here, '/usr/local/lib/system-doctor', os.path.join(_here, '..', 'lib', 'system-doctor')):
+    if os.path.isdir(os.path.join(_p, 'systemdoctor')):
+        sys.path.insert(0, _p)
+        break
+
+from systemdoctor.tray import main
+
+if __name__ == '__main__':
+    raise SystemExit(main())

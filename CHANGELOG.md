@@ -13,17 +13,21 @@ All notable changes to this project are documented here.
 - Atomic per-group JSON result files under `/var/lib/system-doctor/results/`.
 - CLI/GUI support for reading and merging group result files, with legacy report fallback.
 - Enhanced Btrfs check with filesystem discovery, optional `btrfs-headroom` integration, allocation/headroom gauges, device error reporting, and maintenance tool/timer detection.
-- Tests for protocol mapping, adapters, runner failure isolation, report views, and Btrfs parsing/discovery.
+- Separate lightweight Python tray executable with status icon, tooltip, findings menu, last-check time, click-to-open GUI, and single-instance lock.
+- XDG autostart entry for the tray icon.
+- Tests for protocol mapping, adapters, runner failure isolation, report views, Btrfs parsing/discovery, and tray state helpers.
 
 ### Changed
 
 - Existing checks now run through the new runner/manifest.
 - Btrfs checks now deduplicate subvolume mounts and fall back to `btrfs filesystem usage` when `btrfs-headroom` is unavailable.
-- Install/uninstall scripts now install and remove the new library, checks, manifest, runner, units, and timers.
+- Qt is imported only when the tray starts; the tray avoids loading main GUI modules until the user opens the window.
+- Install/uninstall scripts now install and remove the new library, checks, manifest, runner, units, timers, and tray autostart entry.
 - Version bumped to 2.1.0.
 
 ### Notes
 
 - D-Bus and Prometheus integrations remain deferred.
+- Tray notification popups, acknowledgement policies, and manual check execution remain deferred.
 - `btrfs-headroom` is optional and not auto-installed; maintenance conflict detection is deferred to the maintenance provider work.
 - Privilege separation, legacy-report removal timing, and result-file permission hardening remain open items.

@@ -30,6 +30,7 @@ install -d "$LIBDIR/systemdoctor" "$LIBDIR/checks" "$PREFIX/share/system-doctor"
 install -Dm755 "$SRC/src/system-doctor"         "$PREFIX/bin/system-doctor"
 install -Dm755 "$SRC/src/system-doctor-runner"  "$PREFIX/bin/system-doctor-runner"
 install -Dm755 "$SRC/src/system-doctor-gui"     "$PREFIX/bin/system-doctor-gui"
+install -Dm755 "$SRC/src/system-doctor-tray"    "$PREFIX/bin/system-doctor-tray"
 install -Dm755 "$SRC/src/doctor"                "$PREFIX/bin/doctor"
 
 install -Dm644 "$SRC/src/systemdoctor/__init__.py" "$LIBDIR/systemdoctor/__init__.py"
@@ -39,6 +40,7 @@ install -Dm644 "$SRC/src/systemdoctor/checks.py"   "$LIBDIR/systemdoctor/checks.
 install -Dm644 "$SRC/src/systemdoctor/btrfs.py"    "$LIBDIR/systemdoctor/btrfs.py"
 install -Dm644 "$SRC/src/systemdoctor/check.py"    "$LIBDIR/systemdoctor/check.py"
 install -Dm644 "$SRC/src/systemdoctor/reportview.py" "$LIBDIR/systemdoctor/reportview.py"
+install -Dm644 "$SRC/src/systemdoctor/tray.py"    "$LIBDIR/systemdoctor/tray.py"
 
 for f in "$SRC"/src/checks/*; do
     [ -f "$f" ] || continue
@@ -57,6 +59,7 @@ install -Dm644 "$SRC/data/system-doctor-daily.service"   /etc/systemd/system/sys
 install -Dm644 "$SRC/data/system-doctor-daily.timer"     /etc/systemd/system/system-doctor-daily.timer
 install -Dm644 "$SRC/data/50-system-doctor.rules"        /etc/polkit-1/rules.d/50-system-doctor.rules
 install -Dm644 "$SRC/data/system-doctor.desktop" "$PREFIX/share/applications/system-doctor.desktop"
+install -Dm644 "$SRC/data/system-doctor-tray.desktop" /etc/xdg/autostart/system-doctor-tray.desktop
 install -Dm644 "$SRC/data/system-doctor.svg"     "$PREFIX/share/icons/hicolor/scalable/apps/system-doctor.svg"
 gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" 2>/dev/null || true
 
@@ -68,4 +71,4 @@ systemctl enable --now system-doctor-quick.timer system-doctor-storage.timer sys
 echo "Running the first check..."
 systemctl start system-doctor.service
 echo
-echo "Done. Open \"System Doctor\" from the app menu or type: doctor"
+echo "Done. Tray icon starts at next login; open \"System Doctor\" from the app menu or type: doctor"

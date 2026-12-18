@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System Doctor Tray
+Comment=Show System Doctor health in the system tray
+Exec=/usr/local/bin/system-doctor-tray
+Icon=/usr/local/share/icons/hicolor/scalable/apps/system-doctor.svg
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

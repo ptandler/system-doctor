@@ -572,6 +572,10 @@ A unified maintenance interface can be introduced in a later development stage.
 
 **Goal:** Make System Doctor useful without keeping its main window open.
 
+**Status:** Implemented locally (uncommitted) for the approved tray subset. Added a separate Python `system-doctor-tray` executable with lazy Qt imports, group-file polling, status icon/tooltip/findings menu, last-check time, click-to-open main GUI, single-instance lock, XDG autostart entry, packaging, and tests. The tray does not import the main GUI modules until the main window is launched.
+
+**Remaining gaps in PR 3:** notification popups/policies, acknowledgement handling, manual check execution from the tray, and desktop-specific system-tray compatibility testing are deferred.
+
 ### PR 4 — Maintenance provider foundation
 
 - Define maintenance task and provider interfaces.
