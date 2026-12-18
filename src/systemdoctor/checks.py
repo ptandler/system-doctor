@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import time
 
+from . import btrfs as btrfs_mod
+
 VERSION = "2.1.0"
 STATE_DIR = "/var/lib/system-doctor"
 REPORT = os.path.join(STATE_DIR, "report.json")
@@ -518,31 +520,49 @@ def real_mounts():
 
 
 def check_btrfs():
-    states, details = [], []
-    for target, dev, fstype in real_mounts():
-        if fstype != "btrfs":
-            continue
-        rc, out, _ = run("btrfs", "device", "stats", target)
+    filesystems = btrfs_mod.discover(run)
+    if not filesystems:
+        return result("btrfs", "Filesystems", OK, "No Btrfs filesystems found")
+
+    states, details, gauges = [], [], []
+    for fs in filesystems:
+        mount = fs["mount"]
+        report = btrfs_mod.headroom(run, mount)
+        if report is not None:
+            analysis = btrfs_mod.analyze_headroom(report, mount=mount)
+        else:
+            rc, out, _ = run("btrfs", "filesystem", "usage", mount, timeout=60)
+            if rc != 0:
+                analysis = btrfs_mod.analyze_usage("")
+                analysis["details"] = [f"{mount}: btrfs filesystem usage not readable"]
+            else:
+                analysis = btrfs_mod.analyze_usage(out)
+        states.append(analysis["status"])
+        for line in analysis["details"]:
+            details.append(f"{mount}: {line}")
+        gauges.extend(analysis["gauges"])
+
+        rc, out, _ = run("btrfs", "device", "stats", mount, timeout=60)
         if rc != 0 or not out.strip():
             states.append(WARN)
-            details.append(f"{target}: error counters not readable")
-            continue
-        errors = {}
-        for line in out.splitlines():
-            m = re.match(r"\[(.+)\]\.(\w+)\s+(\d+)", line)
-            if m and int(m.group(3)) > 0:
-                errors[m.group(2)] = int(m.group(3))
-        if errors:
-            states.append(FAIL if any(k in errors for k in ("corruption_errs", "read_io_errs", "write_io_errs")) else WARN)
-            details.append(f"{target}: " + ", ".join(f"{k} {v}" for k, v in errors.items()))
+            details.append(f"{mount}: error counters not readable")
         else:
-            states.append(OK)
-            details.append(f"{target}: no errors")
-    if not states:
-        return result("btrfs", "Filesystems", OK, "No Btrfs filesystems found")
+            device_analysis = btrfs_mod.analyze_device_stats(out)
+            states.append(device_analysis["status"])
+            for line in device_analysis["details"]:
+                details.append(f"{mount}: {line}")
+
+    maintenance = btrfs_mod.maintenance_report(run)
+    details.extend(maintenance["details"])
     status = worst(*states)
-    summary = {OK: "No filesystem errors", WARN: "Filesystem warnings found", FAIL: "Filesystem errors found"}[status]
-    return result("btrfs", "Filesystems", status, summary, details)
+    summary = {
+        OK: "No filesystem issues",
+        WARN: "Filesystem warnings found",
+        FAIL: "Filesystem problems found",
+    }[status]
+    out = result("btrfs", "Filesystems", status, summary, details)
+    out["gauges"] = btrfs_mod.merge_gauges(gauges)
+    return out
 
 
 # ---------------------------------------------------------------- disk space

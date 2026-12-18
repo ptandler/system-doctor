@@ -1,0 +1,22 @@
+{
+  "filesystems": [
+    {
+      "target": "/",
+      "source": "/dev/nvme0n1p7[/@]",
+      "fstype": "btrfs",
+      "uuid": "test-fsid"
+    },
+    {
+      "target": "/home",
+      "source": "/dev/nvme0n1p7[/@home]",
+      "fstype": "btrfs",
+      "uuid": "test-fsid"
+    },
+    {
+      "target": "/mnt/other",
+      "source": "/dev/nvme0n1p6[/@]",
+      "fstype": "btrfs",
+      "uuid": "other-fsid"
+    }
+  ]
+}

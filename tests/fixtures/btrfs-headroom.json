@@ -1,0 +1,70 @@
+{
+  "schema": "org.btrfs-headroom.report/v1",
+  "reports": [
+    {
+      "observation": {
+        "schema": "org.btrfs-headroom.observation/v1",
+        "collected_at": "2026-12-18T10:00:00Z",
+        "filesystem": {
+          "fsid": "test-fsid",
+          "mountpoints": ["/data"]
+        },
+        "collection": {
+          "completeness": "complete"
+        },
+        "devices": [
+          {
+            "devid": 1,
+            "path": "/dev/sdb",
+            "size": "100000000000",
+            "allocated": "95000000000",
+            "unallocated": "5000000000",
+            "missing": false,
+            "writable": true
+          },
+          {
+            "devid": 2,
+            "path": "/dev/sdc",
+            "size": "100000000000",
+            "allocated": "100000000000",
+            "unallocated": "0",
+            "missing": true,
+            "writable": false
+          }
+        ],
+        "space_infos": [
+          {
+            "kind": "data",
+            "logical_total": "80000000000",
+            "logical_used": "76000000000"
+          },
+          {
+            "kind": "metadata",
+            "logical_total": "10000000000",
+            "logical_used": "9500000000"
+          }
+        ],
+        "global_reserve": {
+          "size": "1000000000",
+          "consumed": "100000000"
+        },
+        "statfs": {
+          "total": "200000000000",
+          "available": "2000000000"
+        }
+      },
+      "health": {
+        "severity": "critical",
+        "confidence": "full",
+        "policy": "default-v1",
+        "reasons": [
+          {
+            "code": "METADATA_PRESSURE",
+            "severity": "critical",
+            "summary": "Metadata pressure is 95%"
+          }
+        ]
+      }
+    }
+  ]
+}

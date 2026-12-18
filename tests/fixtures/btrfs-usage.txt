@@ -1,0 +1,11 @@
+WARNING: cannot read detailed chunk info, per-device usage will not be shown, run as root
+Overall:
+    Device size:                 100.00GiB
+    Device allocated:              90.00GiB
+    Device unallocated:            10.00GiB
+    Device missing:                   0.00B
+    Global reserve:               512.00MiB      (used: 128.00MiB)
+
+Data,single: Size:80.00GiB, Used:76.00GiB (95.00%)
+
+Metadata,single: Size:10.00GiB, Used:8.50GiB (85.00%)

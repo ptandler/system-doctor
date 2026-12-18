@@ -556,6 +556,10 @@ A unified maintenance interface can be introduced in a later development stage.
 
 **Goal:** Demonstrate the architecture with a useful new check and reuse existing tools.
 
+**Status:** Implemented locally (uncommitted). Discovery deduplicates Btrfs subvolume mounts by filesystem UUID; optional `btrfs-headroom scan --format json` integration reports health reasons, data/metadata/system allocation, raw device allocation, global-reserve usage, and missing/unwritable devices; fallback parses `btrfs filesystem usage` text; device error reporting and maintenance tool/timer detection are included. Added fixtures and tests for headroom JSON, usage fallback, discovery, device stats, and maintenance detection.
+
+**Remaining gaps in PR 2:** `btrfs-headroom` stays optional and is not auto-installed; fallback thresholds are heuristic; conflicting maintenance schedules are deferred to PR 4; no history/trend analysis yet.
+
 ### PR 3 — Notification component and desktop tray
 
 - Introduce central result aggregation over group files.

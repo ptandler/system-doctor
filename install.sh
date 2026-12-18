@@ -36,6 +36,7 @@ install -Dm644 "$SRC/src/systemdoctor/__init__.py" "$LIBDIR/systemdoctor/__init_
 install -Dm644 "$SRC/src/systemdoctor/protocol.py" "$LIBDIR/systemdoctor/protocol.py"
 install -Dm644 "$SRC/src/systemdoctor/runner.py"   "$LIBDIR/systemdoctor/runner.py"
 install -Dm644 "$SRC/src/systemdoctor/checks.py"   "$LIBDIR/systemdoctor/checks.py"
+install -Dm644 "$SRC/src/systemdoctor/btrfs.py"    "$LIBDIR/systemdoctor/btrfs.py"
 install -Dm644 "$SRC/src/systemdoctor/check.py"    "$LIBDIR/systemdoctor/check.py"
 install -Dm644 "$SRC/src/systemdoctor/reportview.py" "$LIBDIR/systemdoctor/reportview.py"
 
