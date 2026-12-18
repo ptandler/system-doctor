@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+import os, sys
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (_here, os.path.join(_here, '..'), '/usr/local/lib/system-doctor'):
+    if os.path.isdir(os.path.join(_p, 'systemdoctor')):
+        sys.path.insert(0, _p)
+        break
+from systemdoctor.check import main
+if __name__ == '__main__':
+    raise SystemExit(main(['btrfs']))

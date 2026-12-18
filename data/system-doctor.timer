@@ -1,8 +1,7 @@
 [Unit]
-Description=Daily System Doctor health check
+Description=Daily System Doctor health check (compatibility)
 
 [Timer]
-# 10 minutes after boot, then once a day
 OnBootSec=10min
 OnUnitActiveSec=1d
 Persistent=true

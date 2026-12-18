@@ -6,16 +6,23 @@
 #   doctor clear  mark the current crash, log and service warnings as seen
 #   doctor gui    open the System Doctor window
 REPORT=/var/lib/system-doctor/report.json
+RESULTS_DIR="${SYSTEM_DOCTOR_RESULTS_DIR:-/var/lib/system-doctor/results}"
 SERVICE=system-doctor.service
+LIBDIR="${SYSTEM_DOCTOR_LIBDIR:-/usr/local/lib/system-doctor}"
 SEEN="${XDG_CONFIG_HOME:-$HOME/.config}/system-doctor/seen.json"
 
 show() {
-    [ -r "$REPORT" ] || { echo "No check has run yet. Run: doctor now"; return 1; }
-    python3 -I - "$REPORT" "$SEEN" "$([ -t 1 ] && echo color)" "${1:-}" <<'PY'
+    python3 -I - "$REPORT" "$RESULTS_DIR" "$LIBDIR" "$SEEN" "$([ -t 1 ] && echo color)" "${1:-}" <<'PY'
 import json, os, sys
 from datetime import datetime
-report, seen_file, color, mode = sys.argv[1:5]
-r = json.load(open(report))
+report, results_dir, libdir, seen_file, color, mode = sys.argv[1:7]
+if os.path.isdir(os.path.join(libdir, "systemdoctor")):
+    sys.path.insert(0, libdir)
+from systemdoctor.reportview import load_report_model
+r = load_report_model(report, results_dir)
+if not isinstance(r, dict) or not r.get("checks"):
+    print("No check has run yet. Run: doctor now")
+    sys.exit(1)
 try:
     seen = set(json.load(open(seen_file)).get("keys", []))
 except (OSError, ValueError, AttributeError):

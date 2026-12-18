@@ -1,0 +1,12 @@
+[Unit]
+Description=System Doctor daily health checks
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system-doctor-runner --group daily --manifest /usr/local/share/system-doctor/manifest.json --results-dir /var/lib/system-doctor/results --legacy-report /var/lib/system-doctor/report.json
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/system-doctor

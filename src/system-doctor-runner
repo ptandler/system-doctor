@@ -1,0 +1,96 @@
+#!/usr/bin/python3 -I
+import argparse
+import json
+import os
+import sys
+
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (_here, '/usr/local/lib/system-doctor', os.path.join(_here, '..', 'lib', 'system-doctor')):
+    if os.path.isdir(os.path.join(_p, 'systemdoctor')):
+        sys.path.insert(0, _p)
+        break
+
+from systemdoctor import VERSION
+from systemdoctor.protocol import native_to_legacy, worst_status
+from systemdoctor.reportview import load_report_model
+from systemdoctor.runner import load_manifest, run_group, run_manifest, write_group_result
+
+
+DEFAULT_MANIFEST = os.environ.get("SYSTEM_DOCTOR_MANIFEST", "/usr/local/share/system-doctor/manifest.json")
+DEFAULT_RESULTS = os.environ.get("SYSTEM_DOCTOR_RESULTS_DIR", "/var/lib/system-doctor/results")
+LEGACY_REPORT = os.environ.get("SYSTEM_DOCTOR_REPORT", "/var/lib/system-doctor/report.json")
+
+
+def merge_legacy_reports(group_results, path):
+    report = load_report_model(path)
+    if not report.get("checks"):
+        checks = []
+        seen = set()
+        for result in group_results:
+            for check in result.get("checks", []):
+                cid = check.get("check", {}).get("id")
+                if cid in seen:
+                    checks = [c for c in checks if c.get("id") != cid]
+                seen.add(cid)
+                checks.append(native_to_legacy(check))
+        report = {"checks": checks}
+    report["version"] = VERSION
+    report["overall"] = worst_status(*(c.get("status", "ok") for c in report["checks"] if not c.get("info")))
+    return report
+
+
+def write_legacy(group_results, path):
+    report = merge_legacy_reports(group_results, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return report
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="system-doctor-runner")
+    ap.add_argument("--manifest", default=DEFAULT_MANIFEST)
+    ap.add_argument("--results-dir", default=DEFAULT_RESULTS)
+    ap.add_argument("--group", action="append", default=[])
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--check", action="append", default=[])
+    ap.add_argument("--legacy-report", default=LEGACY_REPORT)
+    ap.add_argument("--no-legacy-report", action="store_true")
+    ap.add_argument("--allow-untrusted", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    args = ap.parse_args(argv)
+
+    manifest = load_manifest(args.manifest)
+    if args.list:
+        for check in manifest["checks"]:
+            print(f"{check['group']}\t{check['id']}\t{check['adapter']}\t{' '.join(check['command'])}")
+        return 0
+
+    groups = list(args.group)
+    if args.all or not groups:
+        seen = set()
+        for item in manifest["checks"]:
+            g = item.get("group", "daily")
+            if g not in seen:
+                seen.add(g)
+                groups.append(g)
+    group_results = []
+    for group in groups:
+        result = run_group(manifest, group=group, allow_untrusted=args.allow_untrusted, check_ids=args.check or None)
+        write_group_result(result, args.results_dir)
+        group_results.append(result)
+        for check in result["checks"]:
+            legacy = native_to_legacy(check)
+            status = legacy.get("status", "ok").upper()
+            print(f"[{status:4}] {legacy['title']}: {legacy['summary']}")
+    if not args.no_legacy_report:
+        write_legacy(group_results, args.legacy_report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

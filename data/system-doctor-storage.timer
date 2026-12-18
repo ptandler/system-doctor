@@ -1,0 +1,10 @@
+[Unit]
+Description=System Doctor storage checks timer
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=System Doctor quick checks timer
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

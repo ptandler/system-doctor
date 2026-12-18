@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "checks": [
+    {"id":"sysinfo","name":"System info","command":["/usr/local/lib/system-doctor/checks/sysinfo"],"adapter":"native-json","group":"quick","enabled":true,"timeout":60},
+    {"id":"resources","name":"Usage","command":["/usr/local/lib/system-doctor/checks/resources"],"adapter":"native-json","group":"quick","enabled":true,"timeout":60},
+    {"id":"space","name":"Disk space","command":["/usr/local/lib/system-doctor/checks/space"],"adapter":"native-json","group":"quick","enabled":true,"timeout":60},
+    {"id":"temps","name":"Temperatures","command":["/usr/local/lib/system-doctor/checks/temps"],"adapter":"native-json","group":"quick","enabled":true,"timeout":60},
+    {"id":"services","name":"Services","command":["/usr/local/lib/system-doctor/checks/services"],"adapter":"native-json","group":"quick","enabled":true,"timeout":60},
+
+    {"id":"drives","name":"Drives","command":["/usr/local/lib/system-doctor/checks/drives"],"adapter":"native-json","group":"storage","enabled":true,"timeout":120},
+    {"id":"btrfs","name":"Filesystems","command":["/usr/local/lib/system-doctor/checks/btrfs"],"adapter":"native-json","group":"storage","enabled":true,"timeout":60},
+
+    {"id":"crashes","name":"Crashes","command":["/usr/local/lib/system-doctor/checks/crashes"],"adapter":"native-json","group":"daily","enabled":true,"timeout":60},
+    {"id":"logs","name":"System log","command":["/usr/local/lib/system-doctor/checks/logs"],"adapter":"native-json","group":"daily","enabled":true,"timeout":60},
+    {"id":"updates","name":"Updates","command":["/usr/local/lib/system-doctor/checks/updates"],"adapter":"native-json","group":"daily","enabled":true,"timeout":180},
+    {"id":"maintenance","name":"Maintenance","command":["/usr/local/lib/system-doctor/checks/maintenance"],"adapter":"native-json","group":"daily","enabled":true,"timeout":60}
+  ]
+}

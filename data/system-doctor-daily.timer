@@ -1,0 +1,10 @@
+[Unit]
+Description=System Doctor daily checks timer
+
+[Timer]
+OnBootSec=20min
+OnUnitActiveSec=1d
+Persistent=true
+
+[Install]
+WantedBy=timers.target

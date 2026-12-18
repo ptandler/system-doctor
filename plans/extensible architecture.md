@@ -541,6 +541,10 @@ A unified maintenance interface can be introduced in a later development stage.
 
 **Goal:** Establish interoperable, schedulable, isolated checks without changing core user-visible functionality.
 
+**Status:** Implemented locally (uncommitted). Added native protocol/docs, shared library, independent check executables, JSON manifest, runner with native/Nagios/JSON-tool adapters, quick/storage/daily systemd groups, atomic per-group result files, CLI/GUI group merging with legacy fallback, install/uninstall updates, and tests. Verification: 11 unit tests pass; Python compile, shell syntax, and `git diff --check` clean.
+
+**Remaining gaps in PR 1:** privileged/unprivileged execution split is not yet implemented; Nagios/JSON-tool adapters are covered by tests but no installed plugin is configured by default; result-file permission policy still uses 0644; legacy `report.json` compatibility remains until UI/CLI migration is verified.
+
 ### PR 2 — Enhanced Btrfs health checks
 
 - Add Btrfs filesystem discovery.
