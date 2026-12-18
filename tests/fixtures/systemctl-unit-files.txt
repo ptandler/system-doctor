@@ -1,0 +1,8 @@
+btrfs-headroom.service                         static
+btrfs-headroom.timer                           static
+btrfs-scrub@.timer                             static
+btrfsd.service                                 static
+btrfsd.timer                                   enabled
+btrfsmaintenance-refresh.timer                 enabled
+fstrim.service                                 static
+fstrim.timer                                   disabled

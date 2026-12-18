@@ -5,6 +5,7 @@
 #   doctor all    show the latest report with all details
 #   doctor clear  mark the current crash, log and service warnings as seen
 #   doctor gui    open the System Doctor window
+#   doctor maintenance  show maintenance tasks and schedules
 REPORT=/var/lib/system-doctor/report.json
 RESULTS_DIR="${SYSTEM_DOCTOR_RESULTS_DIR:-/var/lib/system-doctor/results}"
 SERVICE=system-doctor.service
@@ -73,6 +74,21 @@ if any(e["key"] not in seen for ch in r["checks"] for e in ch.get("events") or [
 PY
 }
 
+maintenance() {
+    python3 -I - "$LIBDIR" "${1:-}" <<'PY'
+import json, os, sys
+libdir, mode = sys.argv[1:3]
+if os.path.isdir(os.path.join(libdir, "systemdoctor")):
+    sys.path.insert(0, libdir)
+from systemdoctor.maintenance import collect, render, serialize
+model = collect()
+if mode == "json":
+    print(json.dumps(serialize(model), indent=2, ensure_ascii=False))
+else:
+    print(render(model))
+PY
+}
+
 case ${1:-} in
     "" ) show ;;
     all|-a|details) show all ;;
@@ -86,6 +102,8 @@ case ${1:-} in
         fi
         show ;;
     gui|open) (system-doctor-gui >/dev/null 2>&1 &) ;;
-    help|-h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *) echo "Unknown command: $1"; sed -n '3,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    maintenance|maint) maintenance ;;
+    maintenance-json) maintenance json ;;
+    help|-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "Unknown command: $1"; sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

@@ -41,6 +41,7 @@ install -Dm644 "$SRC/src/systemdoctor/btrfs.py"    "$LIBDIR/systemdoctor/btrfs.p
 install -Dm644 "$SRC/src/systemdoctor/check.py"    "$LIBDIR/systemdoctor/check.py"
 install -Dm644 "$SRC/src/systemdoctor/reportview.py" "$LIBDIR/systemdoctor/reportview.py"
 install -Dm644 "$SRC/src/systemdoctor/tray.py"    "$LIBDIR/systemdoctor/tray.py"
+install -Dm644 "$SRC/src/systemdoctor/maintenance.py" "$LIBDIR/systemdoctor/maintenance.py"
 
 for f in "$SRC"/src/checks/*; do
     [ -f "$f" ] || continue

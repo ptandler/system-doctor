@@ -586,6 +586,10 @@ A unified maintenance interface can be introduced in a later development stage.
 
 **Goal:** Establish a foundation for future maintenance integration without prematurely building a maintenance daemon.
 
+**Status:** Implemented locally (uncommitted). Added `MaintenanceTask` and `MaintenanceProvider` interfaces, a Btrfs provider that discovers tools/timers and systemd schedules, conflict detection for duplicate scrub managers and near-overlapping maintenance schedules, `doctor maintenance` / `doctor maintenance-json` display, and an `execution_plan` contract that marks execute/dry-run/progress/cancel as deferred. Added fixtures and tests.
+
+**Remaining gaps in PR 4:** no maintenance task is executable yet; GUI integration, user confirmation, progress streaming, cancellation, and acknowledgement policies remain deferred; the existing health check's brief maintenance summary is retained for compatibility.
+
 ### Possible later PRs
 
 - Checkmk local-check adapter.
